@@ -13,6 +13,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 EGF_ROOT = REPO_ROOT / "third_party" / "EquiGraspFlow"
 EGF_CONFIG_DIR = EGF_ROOT / "configs"
 
+# Configs of our own models
+CONFIG_DIR = REPO_ROOT / "configs"
+
 DATA_DIR = Path(os.environ.get("GRASPGEN_DATA", REPO_ROOT / "data"))
 # EquiGraspFlow's preprocessed ACRONYM subset: grasps/, meshes/, splits/
 DATASET_DIR = DATA_DIR / "dataset"

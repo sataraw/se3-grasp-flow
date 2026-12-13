@@ -49,6 +49,7 @@ from models.equi_grasp_flow import EquiGraspFlow, get_traj  # noqa: E402
 from models.vn_dgcnn import VNDGCNNEncoder  # noqa: E402
 from models.vn_layers import VNLinear, VNLinearLeakyReLU  # noqa: E402
 from models.vn_vector_fields import VNVectorFields  # noqa: E402
+from trainers.grasp_trainer import GraspPoseGeneratorTrainer  # noqa: E402
 from utils import Lie  # noqa: E402
 from utils.distributions import SO3_uniform_R3_normal, get_dist  # noqa: E402
 from utils.Lie import (  # noqa: E402
@@ -61,7 +62,9 @@ from utils.Lie import (  # noqa: E402
     log_SO3,
     super_fibonacci_spiral,
 )
+from utils.logger import Logger  # noqa: E402
 from utils.ode_solvers import SE3_RK4_MK, SE3_Euler, get_ode_solver  # noqa: E402
+from utils.optimizers import get_optimizer  # noqa: E402
 
 
 def load_config(name: str = "equigraspflow_full") -> DictConfig:
@@ -90,8 +93,10 @@ __all__ = [
     "AcronymPartialPointCloud",
     "EMDCalculator",
     "EquiGraspFlow",
+    "GraspPoseGeneratorTrainer",
     "Lie",
     "Lie_bracket",
+    "Logger",
     "MSELoss",
     "SE3_Euler",
     "SE3_geodesic_dist",
@@ -112,6 +117,7 @@ __all__ = [
     "get_metrics",
     "get_model",
     "get_ode_solver",
+    "get_optimizer",
     "get_traj",
     "inv_SO3",
     "is_SE3",

@@ -63,7 +63,7 @@ import torch
 from omegaconf import OmegaConf
 from tqdm import tqdm
 
-from graspgen import egf
+from graspgen import egf, gmf
 from graspgen.paths import CHECKPOINT_DIR, RESULTS_DIR
 from graspgen.sim.acronym import GraspCase, load_test_cases
 from graspgen.sim.gripper import GripperConfig
@@ -262,7 +262,7 @@ def main():
                 name = f"{solver}-{steps}"
                 logdir = args.logdir / args.run_dir.name / name
                 cfg.model.ode_solver.num_steps = steps
-                model = egf.build_model(cfg.model).to(device)
+                model = gmf.build_model(cfg.model).to(device)
                 grasps, latency = egf_grasps(
                     model, cases, args.num_grasps, scale, device, args.latency_repeats
                 )

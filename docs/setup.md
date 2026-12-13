@@ -101,7 +101,46 @@ uv run python scripts/eval_mujoco.py --source gt random --friction 1.0        # 
 
 Results go to `results/mujoco/`; the output files and metrics are described in the script's docstring.
 
-## 6. LaTeX
+## 6. GraspMeanFlow-SG
+
+`graspgen.gmf` reimplements the semigroup variant of GraspMeanFlow from the paper; the module docstring
+states the model and the loss. Training starts from the released EquiGraspFlow checkpoint by default:
+
+```bash
+uv run python scripts/train_gmf.py --run sg              # results/train/graspmeanflow_full/sg/
+uv run python scripts/train_gmf.py --run sg --resume     # continue from the latest model_iter_<n>.pkl
+tensorboard --logdir results/train/graspmeanflow_full
+```
+
+Evaluation uses the same scripts as EquiGraspFlow; they build the model named in the run config. Steps are
+network evaluations (no second pass for guidance, it is part of the trained field):
+
+```bash
+RUN=results/train/graspmeanflow_full/sg
+uv run python scripts/eval_egf.py --run-dir $RUN --checkpoint model_best_emd.pkl --steps 1
+uv run python scripts/eval_mujoco.py --run-dir $RUN --checkpoint model_best_emd.pkl --steps 1 2 5 10 20
+```
+
+What differs from the paper:
+
+- **Time direction.** Ours is EquiGraspFlow's (t = 0 prior, t = 1 data), the paper's is reversed. The network
+  takes the state at the start of an interval, its time t and the length h.
+- **Initialisation.** The paper trains from scratch with an alpha-Flow warm-up (18k steps) followed by 102k
+  steps. We skip the warm-up and start from EquiGraspFlow, which is exact at h = 0: the weights of the new h
+  channel start at zero, so the initial model is EquiGraspFlow sampled with Euler steps (`--init-from none`
+  trains from scratch, without a warm-up).
+- **Batch composition.** A sample has h = 0 with probability 0.25 and then contributes the flow-matching term
+  only; all other samples contribute the semigroup term only. The paper states the probability, not whether
+  the flow-matching term is also evaluated on the other samples.
+- **Guidance.** The flow-matching target of conditional samples is the guided velocity
+  `g u_t + (1 - g) u(null)` with stop-gradient, following MeanFlow; the paper's corresponding equation was
+  only available to us in summary.
+- **Loss weights.** Sums of squares, rotation and translation unweighted, semigroup weight 1 (the paper's
+  algorithm); its hyperparameter table also lists weights (0.5, 0.5), which we do not apply.
+- **Log map.** `gmf.log_so3` replaces the reference `log_SO3` in the loss, which autograd cannot
+  differentiate and which is regularised to 1e-4.
+
+## 7. LaTeX
 
 ```bash
 cd latex

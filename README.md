@@ -22,9 +22,13 @@ Details (installation, data, LaTeX build, conventions): [docs/setup.md](docs/set
 src/graspgen/            our package
   paths.py               data / checkpoint / results locations (GRASPGEN_DATA overrides data/)
   egf.py                 adapter that makes the EquiGraspFlow reference code importable
+  gmf.py                 GraspMeanFlow-SG: two-time vector field, semigroup loss, few-step sampler
+  gmf_trainer.py         iteration-based, resumable training loop for it
   sim/                   MuJoCo evaluation: Panda hand, convex decomposition, lift-and-hold test
 third_party/EquiGraspFlow/  reference implementation, git submodule, never edited
-scripts/                 training and evaluation of EquiGraspFlow (EMD: eval_egf.py, MuJoCo: eval_mujoco.py)
+configs/                 configs of our own models (graspmeanflow_full.yml)
+scripts/                 training (train_egf.py, train_gmf.py) and evaluation of both models
+                         (EMD: eval_egf.py, MuJoCo: eval_mujoco.py)
 notebooks/               m2_colab.ipynb: MuJoCo evaluation on Google Colab
 tests/                   data-free smoke tests (env, adapter, equivariance, Lie, MuJoCo)
 latex/                   IEEEtran documents built with latexmk (proposal/, later report/)
