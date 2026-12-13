@@ -63,5 +63,7 @@ trainer:
   print_interval: 100
   val_interval: 5000
   eval_interval: 10000
-  vis_interval: null
+  vis_interval: 10000
   save_interval: 5000
+  extra_eval_steps: [5]   # EMD also at these step counts (metrics/emd_nfe<n>)
+  vis_steps: [1, 5]       # rows of the grasp figure

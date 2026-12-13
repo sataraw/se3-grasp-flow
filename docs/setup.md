@@ -121,6 +121,19 @@ uv run python scripts/eval_egf.py --run-dir $RUN --checkpoint model_best_emd.pkl
 uv run python scripts/eval_mujoco.py --run-dir $RUN --checkpoint model_best_emd.pkl --steps 1 2 5 10 20
 ```
 
+Logging. Tensorboard scalars and `logging.log` are always written. Per `print_interval`: the loss and its
+two terms, gradient norm, step time, iterations per second (includes data loading), learning rate. Per
+`val_interval`: the validation loss. Per `eval_interval`: the validation EMD at the model's step count
+(`metrics/emd`, selects `model_best_emd.pkl`) and at `trainer.extra_eval_steps` (`metrics/emd_nfe<n>`). Per
+`vis_interval`: `vis/grasps_iter_<n>.html`, generated and ground-truth grasps on the same validation objects.
+
+`--wandb online` or `--wandb offline` mirrors all of this to Weights & Biases (project `--wandb-project`),
+which adds GPU and system load. Records go to `<run dir>/wandb/` first and are uploaded by a separate
+process, so training does not depend on the connection; if W&B cannot be reached at start, the run is
+recorded offline. Upload offline records with `wandb sync <run dir>/wandb/offline-run-*`. Log in once with
+`wandb login`; a proxy is set with `WANDB_HTTPS_PROXY=http://host:port`. `--resume` continues the same W&B
+run (id in `<run dir>/wandb_id.txt`).
+
 What differs from the paper:
 
 - **Time direction.** Ours is EquiGraspFlow's (t = 0 prior, t = 1 data), the paper's is reversed. The network

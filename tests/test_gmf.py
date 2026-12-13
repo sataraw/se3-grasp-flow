@@ -6,9 +6,10 @@ from omegaconf import OmegaConf
 from scipy.spatial.transform import Rotation
 from tensorboardX import SummaryWriter
 
-from graspgen import egf, gmf
+from graspgen import egf, gmf, tracking
 from graspgen.gmf_trainer import GraspMeanFlowTrainer, latest_checkpoint
 from graspgen.paths import CONFIG_DIR
+from graspgen.tracking import TrackingLogger, gripper_wireframes, init_wandb
 
 ATOL = 1e-9  # equivariance tolerance in float64, as for EquiGraspFlow (tests/test_equivariance.py)
 
@@ -156,7 +157,9 @@ def test_train_step(model, cfg):
     optimizer.zero_grad()
     results = model.step(random_batch(num_grasps=32), {}, "train", optimizer)
 
-    assert set(results) == {"scalar/train/loss", "scalar/train/loss_fm", "scalar/train/loss_sg"}
+    names = {key.removeprefix("scalar/train/") for key in results}
+    assert names == {"loss", "loss_fm", "loss_sg", "grad_norm"}
+    assert results["scalar/train/grad_norm"] > 0
     assert all(torch.isfinite(torch.tensor(value)) for value in results.values())
     assert results["scalar/train/loss_fm"] > 0 and results["scalar/train/loss_sg"] > 0
     for p in model.trainable_parameters():
@@ -206,14 +209,14 @@ def test_build_model_dispatch_and_checkpoint(model, cfg, tmp_path):
         assert torch.equal(loaded.state_dict()[key], value)
 
 
-def make_trainer(cfg, logdir, num_iters):
+def make_trainer(cfg, logdir, num_iters, run=None):
     torch.manual_seed(8)
     model = gmf.build_model(cfg.model)
     loader = [random_batch() for _ in range(3)]
     cfg_trainer = OmegaConf.merge(
         cfg.trainer,
         {"num_iters": num_iters, "print_interval": 2, "val_interval": 2, "eval_interval": None},
-        {"save_interval": 2},
+        {"save_interval": 2, "vis_interval": None},
     )
     return GraspMeanFlowTrainer(
         cfg_trainer,
@@ -223,7 +226,7 @@ def make_trainer(cfg, logdir, num_iters):
         {},
         torch.optim.Adam(model.trainable_parameters(), lr=1e-4),
         egf.build_metrics(cfg.metrics),
-        egf.Logger(SummaryWriter(str(logdir))),
+        TrackingLogger(SummaryWriter(str(logdir)), run),
     )
 
 
@@ -242,3 +245,89 @@ def test_trainer_runs_and_resumes(cfg, tmp_path):
 
     resumed.run()
     assert latest_checkpoint(tmp_path).name == "model_iter_7.pkl"  # the last iteration is always saved
+
+
+class FakeRun:
+    def __init__(self):
+        self.records = []
+
+    def log(self, record):
+        self.records.append(record)
+
+
+class FakeValSet:
+    """The attributes of the reference dataset that the trainer's figure reads."""
+
+    scale = 8
+    num_scenes = 6
+
+    def __init__(self):
+        self.obj_types = ["Mug", "Bowl"]
+        self.scene_idxs = torch.arange(6).view(2, 1, 3).numpy()  # (type, object, rotation)
+        self.pc_list_types = [[[torch.randn(3, 64).numpy() for _ in range(3)]] for _ in range(2)]
+        self.Ts_grasp_list_types = [
+            [[egf.SO3_uniform_R3_normal(30, "cpu").numpy() for _ in range(3)]] for _ in range(2)
+        ]
+
+
+def test_gripper_wireframes():
+    T = torch.eye(4).repeat(2, 1, 1).numpy()
+    T[1, :3, 3] = [1, 2, 3]
+    lines = gripper_wireframes(T).reshape(2, -1, 3)
+
+    assert lines[0, 0].tolist() == [0, 0, 0] and lines[1, 0].tolist() == [1, 2, 3]
+    assert (lines[0, 3] == [0.041, 0, 0.1123]).all()  # finger tip on the closing axis x
+    assert torch.from_numpy(lines[:, [2, 7]]).isnan().all()  # segment separators
+
+
+def test_trainer_logs_and_visualizes(cfg, tmp_path):
+    run = FakeRun()
+    trainer = make_trainer(cfg, tmp_path, num_iters=4, run=run)
+    trainer.val_loader = type("Loader", (list,), {"dataset": FakeValSet()})(trainer.val_loader)
+    trainer.cfg.vis_interval, trainer.cfg.vis_num_objects, trainer.cfg.vis_num_grasps = 4, 3, 5
+    trainer.run()
+
+    logged = {key for record in run.records for key in record}
+    assert {"iter", "train/loss", "train/loss_sg", "train/grad_norm", "train/step_time_s"} <= logged
+    assert {"train/iters_per_s", "train/lr", "val/loss", "grasps"} <= logged
+    assert all("iter" in record for record in run.records)
+
+    figure = next(record["grasps"] for record in run.records if "grasps" in record)
+    assert len(figure.data) == 2 * 3 * 3  # (points, hands) x (ground truth, 1 step, 5 steps) x objects
+    assert (tmp_path / "vis" / "grasps_iter_4.html").exists()
+    assert trainer.model.num_steps == cfg.model.ode_solver.num_steps  # restored after the figure
+
+
+def test_evaluate_extra_steps(cfg, tmp_path, monkeypatch):
+    """The EMD at the extra step counts is logged under its own name and never selects a checkpoint."""
+    run = FakeRun()
+    trainer = make_trainer(cfg, tmp_path, num_iters=1, run=run)
+    trainer.cfg.extra_eval_steps = [5]
+    calls = []
+
+    def evaluate(self, epoch, iter):
+        calls.append((self.model.num_steps, len(self.cfg.criteria)))
+        self.logger.log({"scalar/metrics/emd": 0.5}, iter)
+
+    monkeypatch.setattr(egf.GraspPoseGeneratorTrainer, "evaluate", evaluate)
+    trainer.evaluate(1, 1)
+
+    assert calls == [(5, 0), (1, 1)]
+    assert [set(record) - {"iter"} for record in run.records] == [{"metrics/emd_nfe5"}, {"metrics/emd"}]
+
+
+def test_wandb_offline(tmp_path, monkeypatch):
+    """A real W&B run without network: scalars and a figure are accepted, the run id is kept."""
+    monkeypatch.setenv("WANDB_SILENT", "true")
+    run = init_wandb("offline", tmp_path, "test", {"a": 1}, "test-project")
+    try:
+        logger = TrackingLogger(SummaryWriter(str(tmp_path)), run)
+        logger.log({"scalar/train/loss": 1.0}, 1)
+        pc = torch.randn(3, 16).numpy()
+        figure = tracking.grasp_figure([pc], {"gt": [torch.eye(4).repeat(2, 1, 1).numpy()]}, ["Mug"])
+        logger.log({"figure/grasps": figure}, 1)
+    finally:
+        run.finish()
+
+    assert (tmp_path / "wandb_id.txt").read_text() == run.id
+    assert list((tmp_path / "wandb").glob("offline-run-*"))

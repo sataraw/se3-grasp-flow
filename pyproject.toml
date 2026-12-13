@@ -29,6 +29,7 @@ dependencies = [
     "mujoco",
     "trimesh",
     "coacd>=1.0.14",
+    "wandb>=0.31.3",
 ]
 
 [dependency-groups]

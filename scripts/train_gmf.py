@@ -3,6 +3,7 @@
     uv run python scripts/train_gmf.py --run sg
     uv run python scripts/train_gmf.py --run sg --resume                  # continue after an interruption
     uv run python scripts/train_gmf.py --run scratch --init-from none     # random initialisation
+    uv run python scripts/train_gmf.py --run sg --wandb online            # proxy: WANDB_HTTPS_PROXY=...
     uv run python scripts/train_gmf.py --run smoke --set trainer.num_iters=200 trainer.val_interval=100 \
         trainer.eval_interval=null trainer.save_interval=100
 
@@ -13,7 +14,9 @@ scripts/eval_egf.py and scripts/eval_mujoco.py need (--run-dir).
 Outputs: results/train/<config name>/<run>/
 
     <config name>.yml      resolved config
-    logging.log, events.*  log and tensorboard scalars (loss, loss_fm, loss_sg, metrics/emd)
+    logging.log, events.*  log and tensorboard scalars (losses, gradient norm, speed, metrics/emd*)
+    vis/grasps_iter_<n>.html   generated vs. ground-truth grasps on fixed validation objects
+    wandb/                 Weights & Biases records (--wandb online|offline), incl. GPU and system load
     model_iter_<n>.pkl     every trainer.save_interval iterations, complete state for --resume
     model_best_emd.pkl     lowest validation EMD at the NFE of model.ode_solver.num_steps (EMA weights)
     model_best_val_loss.pkl
@@ -35,6 +38,7 @@ from tensorboardX import SummaryWriter
 from graspgen import egf, gmf
 from graspgen.gmf_trainer import GraspMeanFlowTrainer, latest_checkpoint
 from graspgen.paths import CHECKPOINT_DIR, CONFIG_DIR, RESULTS_DIR
+from graspgen.tracking import TrackingLogger, init_wandb
 
 
 def resolve_config(config: str) -> Path:
@@ -55,6 +59,13 @@ def main():
         help="EquiGraspFlow checkpoint to start from, or 'none' (default: the released full model)",
     )
     parser.add_argument("--resume", action="store_true", help="continue the run from its latest checkpoint")
+    parser.add_argument(
+        "--wandb",
+        choices=["off", "online", "offline"],
+        default="off",
+        help="also log to Weights & Biases; offline: record locally, upload with `wandb sync`",
+    )
+    parser.add_argument("--wandb-project", default="se3-grasp-flow")
     args = parser.parse_args()
 
     config_path = resolve_config(args.config)
@@ -109,6 +120,11 @@ def main():
     logging.info(message)
     model = model.to(device)
 
+    run = None
+    if args.wandb != "off":
+        config = OmegaConf.to_container(cfg, resolve=True) | {"init": message, "device": device}
+        run = init_wandb(args.wandb, logdir, f"{config_path.stem}/{args.run}", config, args.wandb_project)
+
     optimizer = egf.get_optimizer(copy.deepcopy(cfg.optimizer), model.trainable_parameters())
     trainer = GraspMeanFlowTrainer(
         copy.deepcopy(cfg.trainer),
@@ -118,11 +134,13 @@ def main():
         {},
         optimizer,
         egf.build_metrics(cfg.metrics),
-        egf.Logger(writer),
+        TrackingLogger(writer, run),
     )
     if checkpoint is not None:
         trainer.resume(checkpoint)
     trainer.run()
+    if run is not None:
+        run.finish()
 
 
 if __name__ == "__main__":

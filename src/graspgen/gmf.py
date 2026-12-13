@@ -207,16 +207,22 @@ class GraspMeanFlow(torch.nn.Module):
 
         loss = loss_fm + self.lambda_sg * loss_sg
 
-        if optimizer is not None:
-            loss.backward()
-            optimizer.step()
-            self.update_ema()
-
-        return {
+        results = {
             f"scalar/{split}/loss": loss.item(),
             f"scalar/{split}/loss_fm": loss_fm.item(),
             f"scalar/{split}/loss_sg": loss_sg.item(),
         }
+
+        if optimizer is not None:
+            loss.backward()
+            grads = [p.grad for p in self.trainable_parameters() if p.grad is not None]
+            results[f"scalar/{split}/grad_norm"] = torch.stack([g.norm() for g in grads]).norm().item()
+            optimizer.step()
+            self.update_ema()
+        elif split == "train":
+            results[f"scalar/{split}/grad_norm"] = 0.0  # the trainer derives its meters from such a call
+
+        return results
 
     @torch.no_grad()
     def sample(self, pc, nums_grasps):
