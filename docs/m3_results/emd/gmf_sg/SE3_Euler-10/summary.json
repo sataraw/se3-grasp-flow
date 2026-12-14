@@ -1,0 +1,22 @@
+{
+  "run_dir": "results/train/graspmeanflow_full/sg",
+  "checkpoint": "model_best_emd.pkl",
+  "point_cloud": "full",
+  "solver": "SE3_Euler",
+  "steps": 10,
+  "nfe": 10,
+  "guidance": 2.0,
+  "wall_time_s": 204.6456750560028,
+  "metrics": {
+    "emd": {
+      "mean": 0.37174709883320284,
+      "per_category": {
+        "Laptop": 0.34284706796918596,
+        "Mug": 0.5056781019225265,
+        "Bowl": 0.31671240627765657,
+        "Pencil": 0.2852074699476361
+      },
+      "num_evaluations": 249
+    }
+  }
+}

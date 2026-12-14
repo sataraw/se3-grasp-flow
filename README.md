@@ -32,7 +32,7 @@ scripts/                 training (train_egf.py, train_gmf.py) and evaluation of
 notebooks/               m2_colab.ipynb: MuJoCo evaluation on Google Colab
 tests/                   data-free smoke tests (env, adapter, equivariance, Lie, MuJoCo)
 latex/                   IEEEtran documents built with latexmk (proposal/, later report/)
-docs/                    proposal and project documentation
+docs/                    proposal, project documentation, results (docs/m3_results), open points (todo.md)
 data/                    datasets and checkpoints (not in git)
 ```
 

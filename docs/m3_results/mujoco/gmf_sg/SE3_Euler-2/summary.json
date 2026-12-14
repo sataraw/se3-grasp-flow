@@ -1,0 +1,69 @@
+{
+  "source": "egf",
+  "num_cases": 249,
+  "num_grasps": 100,
+  "run_dir": "results/train/graspmeanflow_full/sg",
+  "checkpoint": "model_best_emd.pkl",
+  "solver": "SE3_Euler",
+  "steps": 2,
+  "nfe": 2,
+  "guidance": 2.0,
+  "latency": {
+    "device": "cuda:0",
+    "single_grasp_ms": 37.959970501106,
+    "batch_ms": 122.73370299953967,
+    "batch_per_grasp_ms": 0.4091123433317989
+  },
+  "sim_time_s": 101.95451186699938,
+  "metrics": {
+    "success_rate": {
+      "mean": 0.661847389558233,
+      "per_category": {
+        "Laptop": 0.7000952380952381,
+        "Mug": 0.48924242424242426,
+        "Bowl": 0.7243333333333334,
+        "Pencil": 0.7764583333333334
+      }
+    },
+    "collision_rate": {
+      "mean": 0.22305220883534135,
+      "per_category": {
+        "Laptop": 0.17561904761904762,
+        "Mug": 0.42272727272727273,
+        "Bowl": 0.18033333333333335,
+        "Pencil": 0.07895833333333334
+      }
+    },
+    "contact_rate": {
+      "mean": 0.9635341365461848,
+      "per_category": {
+        "Laptop": 0.9516190476190476,
+        "Mug": 0.9957575757575757,
+        "Bowl": 0.98,
+        "Pencil": 0.935
+      }
+    }
+  },
+  "sim": {
+    "timestep": 0.002,
+    "gripper": {
+      "grip_force": 40.0,
+      "close_speed": 0.1,
+      "lift_kp": 20000.0
+    },
+    "collision_tol": 0.001,
+    "simulate_colliding": false,
+    "close_time": 0.8,
+    "settle_time": 0.2,
+    "lift_height": 0.15,
+    "lift_time": 1.0,
+    "hold_time": 1.0,
+    "min_lift_fraction": 0.5,
+    "shake": false,
+    "shake_amplitude": 0.05,
+    "shake_frequency": 5.0,
+    "shake_cycles": 5,
+    "friction": 0.3,
+    "coacd_threshold": 0.05
+  }
+}
