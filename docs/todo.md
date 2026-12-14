@@ -15,3 +15,19 @@ EquiGraspFlow checkpoint).
 - **W&B through the proxy.** Media files logged while the proxy is down are not uploaded when it returns;
   they had to be uploaded by hand after the run.
 - **Still to run:** MuJoCo evaluation at friction 0.3 and 1; a run from scratch; seeding Open3D.
+
+## Making the flow-matching loss readable (ideas, not decided)
+
+- Fix the times, the noise and the split into `h = 0` and `h > 0` samples on the validation set, so that
+  `val/loss_fm` is comparable between iterations.
+- Also log the error against the unguided target `u_t`; it is comparable with EquiGraspFlow's loss and shows
+  whether the base field degrades.
+- Compute the flow-matching term on every sample of the batch instead of a quarter, which halves the noise of
+  the estimate.
+- Measure the floor of the loss, to know how far 5.2 is from it.
+
+## First results (test split, friction 0.3)
+
+EMD is lowest at one step (0.352), but MuJoCo success rises with the number of steps (41 % at one step, 86 % at
+five, 92 % at ten): the one-step samples cover the distribution and collide more often. Check with a run at
+guidance 1 and by selecting the checkpoint at more than one step.
