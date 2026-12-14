@@ -303,6 +303,6 @@ def build_model(cfg_model: DictConfig):
     model.sync_ema()
 
     if checkpoint is not None:
-        model.load_state_dict(torch.load(checkpoint, map_location="cpu")["model_state"])
+        model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=False)["model_state"])
 
     return model

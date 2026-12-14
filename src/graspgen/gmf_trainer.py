@@ -34,7 +34,7 @@ class GraspMeanFlowTrainer(egf.GraspPoseGeneratorTrainer):
         self.last_print = None
 
     def resume(self, checkpoint: Path):
-        state = torch.load(checkpoint, map_location=self.device)
+        state = torch.load(checkpoint, map_location=self.device, weights_only=False)
         self.model.load_state_dict(state["model_state"])
         self.optimizer.load_state_dict(state["optimizer"])
         self.performances.update(state.get("performances", {}))
