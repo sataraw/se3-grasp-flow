@@ -1,0 +1,22 @@
+{
+  "run_dir": "/home/georgii/VSCodeProjects/se3-grasp-flow/data/checkpoints/equigraspflow_full",
+  "checkpoint": "model_best_val_loss.pkl",
+  "point_cloud": "full",
+  "solver": "SE3_Euler",
+  "steps": 2,
+  "nfe": 2,
+  "guidance": 2.0,
+  "wall_time_s": 200.63537146200542,
+  "metrics": {
+    "emd": {
+      "mean": 0.42124525933380585,
+      "per_category": {
+        "Laptop": 0.40701187621979484,
+        "Mug": 0.5201528564547048,
+        "Bowl": 0.40470921297868095,
+        "Pencil": 0.32671786782642204
+      },
+      "num_evaluations": 249
+    }
+  }
+}

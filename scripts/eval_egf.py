@@ -38,7 +38,7 @@ import numpy as np
 import torch
 from omegaconf import OmegaConf
 
-from graspgen import egf
+from graspgen import egf, gmf
 from graspgen.paths import CHECKPOINT_DIR, EGF_ROOT, RESULTS_DIR
 
 STAGES_PER_STEP = {"SE3_Euler": 1, "SE3_RK_mk": 4}
@@ -103,7 +103,7 @@ def main():
     ref = runpy.run_path(str(ref_script), run_name="egf_test")
 
     test_loader = egf.get_dataloader("test", copy.deepcopy(cfg.data.test))
-    model = egf.build_model(cfg.model).to(cfg.device)
+    model = gmf.build_model(cfg.model).to(cfg.device)
     metrics = egf.build_metrics(cfg.metrics)
     dataset = test_loader.dataset
     if partial:

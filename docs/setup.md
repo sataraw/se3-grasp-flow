@@ -101,7 +101,59 @@ uv run python scripts/eval_mujoco.py --source gt random --friction 1.0        # 
 
 Results go to `results/mujoco/`; the output files and metrics are described in the script's docstring.
 
-## 6. LaTeX
+## 6. GraspMeanFlow-SG
+
+`graspgen.gmf` reimplements the semigroup variant of GraspMeanFlow from the paper; the module docstring
+states the model and the loss. Training starts from the released EquiGraspFlow checkpoint by default:
+
+```bash
+uv run python scripts/train_gmf.py --run sg              # results/train/graspmeanflow_full/sg/
+uv run python scripts/train_gmf.py --run sg --resume     # continue from the latest model_iter_<n>.pkl
+tensorboard --logdir results/train/graspmeanflow_full
+```
+
+Evaluation uses the same scripts as EquiGraspFlow; they build the model named in the run config. Steps are
+network evaluations (no second pass for guidance, it is part of the trained field):
+
+```bash
+RUN=results/train/graspmeanflow_full/sg
+uv run python scripts/eval_egf.py --run-dir $RUN --checkpoint model_best_emd.pkl --steps 1
+uv run python scripts/eval_mujoco.py --run-dir $RUN --checkpoint model_best_emd.pkl --steps 1 2 5 10 20
+```
+
+Logging. Tensorboard scalars and `logging.log` are always written. Per `print_interval`: the loss and its
+two terms, gradient norm, step time, iterations per second (includes data loading), learning rate. Per
+`val_interval`: the validation loss. Per `eval_interval`: the validation EMD at the model's step count
+(`metrics/emd`, selects `model_best_emd.pkl`) and at `trainer.extra_eval_steps` (`metrics/emd_nfe<n>`). Per
+`vis_interval`: `vis/grasps_iter_<n>.html`, generated and ground-truth grasps on the same validation objects.
+
+`--wandb online` or `--wandb offline` mirrors all of this to Weights & Biases (project `--wandb-project`),
+which adds GPU and system load. Records go to `<run dir>/wandb/` first and are uploaded by a separate
+process, so training does not depend on the connection; if W&B cannot be reached at start, the run is
+recorded offline. Upload offline records with `wandb sync <run dir>/wandb/offline-run-*`. Log in once with
+`wandb login`; a proxy is set with `WANDB_HTTPS_PROXY=http://host:port`. `--resume` continues the same W&B
+run (id in `<run dir>/wandb_id.txt`).
+
+What differs from the paper:
+
+- **Time direction.** Ours is EquiGraspFlow's (t = 0 prior, t = 1 data), the paper's is reversed. The network
+  takes the state at the start of an interval, its time t and the length h.
+- **Initialisation.** The paper trains from scratch with an alpha-Flow warm-up (18k steps) followed by 102k
+  steps. We skip the warm-up and start from EquiGraspFlow, which is exact at h = 0: the weights of the new h
+  channel start at zero, so the initial model is EquiGraspFlow sampled with Euler steps (`--init-from none`
+  trains from scratch, without a warm-up).
+- **Batch composition.** A sample has h = 0 with probability 0.25 and then contributes the flow-matching term
+  only; all other samples contribute the semigroup term only. The paper states the probability, not whether
+  the flow-matching term is also evaluated on the other samples.
+- **Guidance.** The flow-matching target of conditional samples is the guided velocity
+  `g u_t + (1 - g) u(null)` with stop-gradient, following MeanFlow; the paper's corresponding equation was
+  only available to us in summary.
+- **Loss weights.** Sums of squares, rotation and translation unweighted, semigroup weight 1 (the paper's
+  algorithm); its hyperparameter table also lists weights (0.5, 0.5), which we do not apply.
+- **Log map.** `gmf.log_so3` replaces the reference `log_SO3` in the loss, which autograd cannot
+  differentiate and which is regularised to 1e-4.
+
+## 7. LaTeX
 
 ```bash
 cd latex
