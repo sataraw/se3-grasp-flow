@@ -106,6 +106,97 @@ Validation loss at iteration 5,000 and 100,000: flow matching 5.39 and 5.38, sem
 - M3 criteria: equivariance holds to 1e-9 in float64 (`tests/test_gmf.py`); success rates are evaluated in
   MuJoCo; the one-step EMD is below EquiGraspFlow's.
 
+## Technical notes (M3 follow-up)
+
+Clarifications verified directly against the codebase and stored evaluation outputs:
+
+### 1. Why GMF-SG inference latency barely grows with NFE
+
+GMF-SG latency does grow linearly with NFE, but with a small per-step slope (~0.65 ms/step) on top of a
+~37 ms fixed encoder cost:
+
+- **Encoder dominates at low NFE.** `scripts/eval_mujoco.py` measures `single_grasp_ms` on 1 point cloud
+  (1024 points) and 1 grasp. `VNDGCNNEncoder` (`third_party/EquiGraspFlow/models/vn_dgcnn.py`, 193k params)
+  runs once outside the NFE loop and builds five full 1024×1024 kNN graphs (`k=40`; at `C=85` the pairwise
+  difference tensor is `(1, 255, 1024, 1024)`, ~1.07 GB in float32). Inside the loop, `MeanVectorField`
+  (440k params) evaluates a single grasp vector. The stored `batch_ms` (3 rotated point clouds, 300 grasps
+  at once) confirms this: `121.9 → 122.7 → 125.6 → 130.0 → 139.2 ms` across NFE 1..20 — scaling the cloud
+  count 3× triples the base latency (`3 × 39.6 ≈ 119 ms`), while 300 grasps add only ~0.9 ms/step.
+- **Why EquiGraspFlow's slope is steeper (~4.1 ms/step vs. ~0.65 ms/step).**
+  1. *Algorithmic (~2× per step):* EquiGraspFlow's `guided_vector_field` calls the vector field **twice** per
+     NFE step (conditional + unconditional for CFG `g = 2.0`), whereas GMF-SG folds guidance into training
+     and runs **once** per step (`sample_guidance = 1.0`). In addition, the reference `SE3_Euler` solver
+     performs two `copy.deepcopy` calls per step plus redundant `einsum` and `bracket_so3` conversions
+     compared to `gmf.flow_step`.
+  2. *Cross-machine comparison:* GMF-SG was timed on an RTX 5070, while the M2 EquiGraspFlow numbers came
+     from an RTX 5070 Ti on a different host. Because `exp_so3` uses boolean mask indexing (`w_vec[theta > EPS]`),
+     every step triggers a host–device sync whose cost varies across hosts. Both models should be profiled
+     head-to-head on the same GPU with an explicit encoder vs. ODE-loop breakdown (see `docs/todo.md`).
+
+### 2. Gravity in MuJoCo
+
+**Gravity is enabled (`-9.81 m/s²` along world `-z`), switched on in two phases** (`src/graspgen/sim/lift.py`,
+`src/graspgen/sim/assets/panda_hand/hand.xml`):
+
+1. *Finger closing (`0.8 s`, gravity off):* `gravity = [0, 0, 0]` so the free-floating object does not fall
+   before the fingers make contact (matching ACRONYM / Isaac Gym). Both fingers must touch the object at the
+   end of closing.
+2. *Settle (`0.2 s`), lift (`1.0 s`, 15 cm), hold (`1.0 s`) — gravity on:* `m.opt.gravity[2] = -9.81` is
+   enabled before settling and lifting. Because test objects are evaluated in 3 `SO(3)` rotations, the load
+   direction relative to the grasp varies as well. Success requires both fingers in contact and the object
+   lifted by `> 50 %` of the lift height (`> 7.5 cm`).
+
+### 3. Grasps spawned in collision
+
+**Colliding grasps are filtered out before physics runs, counted as failures (`success = False`), and never
+simulated** (`GraspSim.evaluate` in `src/graspgen/sim/lift.py`):
+
+- After placing the open Panda hand (`8 cm` opening) via `mj_forward`, `penetration()` takes the maximum
+  contact penetration depth across all hand/finger and object geoms.
+- Any grasp with `penetration > 1 mm` (`collision_tol = 0.001 m`) is flagged as `collision = True`.
+- `lift_and_hold()` only runs when `contact and not collision` (`simulate_colliding = False` by default),
+  avoiding non-physical push-out artifacts from the contact solver. Similarly, grasps whose `closing_region`
+  between the fingertip pads does not intersect the object (`contact = False`) are not simulated.
+
+### 4. Collision shapes in MuJoCo
+
+- **Objects:** Each ACRONYM mesh is split into convex parts with **CoACD** (`src/graspgen/sim/decompose.py`,
+  `threshold = 0.05`, `seed = 0`, run in an isolated subprocess and cached in `data/cache/coacd/`). Every
+  non-degenerate part (`volume >= 1e-12 m³`) becomes a separate `mjGEOM_MESH` convex hull on the single
+  `freejoint` object body with uniform density `mass / sum(part_volumes)`. On the 83 test objects this
+  preserves concavities: **Mug** median 33 parts (mean 38.6, max 75), **Bowl** median 33 (mean 38.0, max 72),
+  **Laptop** median 4 (mean 5.2, max 24), **Pencil** median 1.
+- **Gripper:** Collision geometry follows MuJoCo Menagerie's `franka_emika_panda/hand.xml` (`hand.stl`,
+  `finger_0.obj`, and 5 `box` pad geoms per finger).
+
+### 5. Architecture vs. EquiGraspFlow checkpoint
+
+- **Encoder (`VNDGCNNEncoder`):** identical (`193,394` parameters).
+- **Vector field (`MeanVectorField` vs. `VNVectorFields`):** same VN-MLP architecture with **one extra input
+  channel** for the interval length `h` (`t·d` and `h·d`, widening layer 0 from 346 to 347 channels, adding
+  **512 weights** — `440,409` vs. `439,897`, `+0.08 %` of total parameters).
+- **Initialisation (`gmf.init_from_egf`):** all `633,291` weights are copied from the EquiGraspFlow
+  checkpoint into both online and EMA models, and the 512 new `h`-channel weights are zero-initialised. At
+  iteration 0, GMF-SG reproduces EquiGraspFlow's instantaneous field for every `h` (using the same time
+  direction `t = 0` prior → `t = 1` data).
+- **What changes in GMF-SG:** average-velocity parametrisation `u(t, h, T_t)`, the semigroup consistency loss
+  on `h > 0` (75 % of samples) alongside boundary flow matching at `h = 0` (25 %), folded CFG (`g = 2.0`) in
+  the training target, and EMA weights (`0.999`) for sampling.
+
+### 6. Why EMD worsens at NFE > 1 while MuJoCo success improves
+
+1. **Coverage vs. millimetre accuracy.** EMD measures 1-to-1 distribution coverage and barely penalises a
+   3–5 mm penetration into an object, whereas MuJoCo rejects any penetration `> 1 mm` as a collision. At
+   NFE 1, broader sample spread lowers EMD (`0.352`) while colliding in `43.3 %` of cases.
+2. **Mode sharpening from folded CFG (`g = 2.0`).** In the validation log above, the near-initial model at
+   iteration 200 (unguided) reaches **0.298** EMD at 5 steps; once `g = 2.0` is folded into the field by
+   iteration 10k, 1-step EMD drops (`0.641 → 0.364`) while 5-step EMD rises (`0.298 → 0.376`). Following the
+   guided field over more steps pulls samples into clean, collision-free modes (collisions `43.3 % → 2.9 %`,
+   success `41.3 % → 93.4 %`) at the cost of narrower mode coverage (slightly higher EMD).
+3. **Checkpoint selection & small `h`.** `model_best_emd.pkl` (iter 90k) is selected strictly on 1-step
+   validation EMD; multi-step sampling queries small intervals (`h = 0.2..0.05`) close to the guided `h = 0`
+   boundary.
+
 Open points are in [`docs/todo.md`](../todo.md).
 
 ## Files

@@ -14,7 +14,11 @@ EquiGraspFlow checkpoint).
   training. Check the multi-step sampler and the effect of the folded guidance.
 - **W&B through the proxy.** Media files logged while the proxy is down are not uploaded when it returns;
   they had to be uploaded by hand after the run.
-- **Still to run:** MuJoCo evaluation at friction 0.3 and 1; a run from scratch; seeding Open3D.
+- **Latency profiling on one GPU.** Compare GMF-SG and EquiGraspFlow head-to-head on the same GPU with a
+  breakdown of `VNDGCNNEncoder` vs. the ODE sampling loop (current M3 vs. M2 latency tables come from two
+  different hosts, RTX 5070 vs. RTX 5070 Ti).
+- **Still to run:** a run from scratch (`--init-from none`); a run with `guidance = 1.0` to isolate the
+  effect of folded CFG on multi-step EMD; seeding Open3D.
 
 ## Making the flow-matching loss readable (ideas, not decided)
 
