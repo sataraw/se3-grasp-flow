@@ -13,3 +13,20 @@ test_results/
 
 # LaTeX build output
 latex/**/build/
+
+# LaTeX intermediates next to the .tex sources
+latex/**/*.aux
+latex/**/*.fdb_latexmk
+latex/**/*.fls
+latex/**/*.log
+latex/**/*.out
+latex/**/*.synctex.gz
+
+# Slide drafts and slide-building tooling (local only; the final deck is in docs/milestone)
+docs/_drafts/
+node_modules/
+/package.json
+/package-lock.json
+
+# macOS
+.DS_Store

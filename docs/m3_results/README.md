@@ -128,10 +128,16 @@ GMF-SG latency does grow linearly with NFE, but with a small per-step slope (~0.
      and runs **once** per step (`sample_guidance = 1.0`). In addition, the reference `SE3_Euler` solver
      performs two `copy.deepcopy` calls per step plus redundant `einsum` and `bracket_so3` conversions
      compared to `gmf.flow_step`.
-  2. *Cross-machine comparison:* GMF-SG was timed on an RTX 5070, while the M2 EquiGraspFlow numbers came
-     from an RTX 5070 Ti on a different host. Because `exp_so3` uses boolean mask indexing (`w_vec[theta > EPS]`),
-     every step triggers a host–device sync whose cost varies across hosts. Both models should be profiled
-     head-to-head on the same GPU with an explicit encoder vs. ODE-loop breakdown (see `docs/todo.md`).
+  2. *Cross-machine comparison & controlled RTX 5070 benchmark:* The M2 EquiGraspFlow numbers (`38 → 116 ms`)
+     came from an RTX 5070 Ti on a different host. Running both models back-to-back on the **same RTX 5070**
+     (1 point cloud of 1024 points, 1 grasp, `torch.cuda.synchronize()`, 5 warm-up calls, median of 30 runs)
+     gives:
+     - `VNDGCNNEncoder` (1 cloud): **`34.4 ms`** (fixed overhead outside the NFE loop).
+     - **GMF-SG (`NFE 1 / 2 / 5 / 10 / 20`):** `37.3 / 38.0 / 39.9 / 43.1 / 49.3 ms` (**`~0.63 ms/step`**).
+     - **EquiGraspFlow (`NFE 1 / 2 / 5 / 10 / 20`):** `36.0 / 37.2 / 40.8 / 46.8 / 58.5 ms` (**`~1.19 ms/step`**,
+       ~1.9× slower per additional step due to 2× CFG passes + `SE3_Euler` overhead).
+     - Note on why the earlier M3 `summary.json` read `39.6 → 38.0 → 40.0 → 43.2 → 49.8 ms`: `NFE 2..20` match
+       within `0.5 ms`, while the first `NFE = 1` point had only 3 warm-up calls in `eval_mujoco.py`.
 
 ### 2. Gravity in MuJoCo
 
